@@ -491,20 +491,36 @@ function air(t, dur, f, peak, dec, type = "highpass") {
   const g = AC.createGain(); env(g, t, 0.003, peak, dec); s.connect(fl).connect(g).connect(sfx); s.start(t, Math.random()); s.stop(t + dur);
 }
 let lastClick = 0;
-let nextKey = 0;
-function key(t, big) {                                  // bitta tugma: "klik" (yuqori) + "tak" (tana, past)
-  const r = Math.random(), v = big ? 1.5 : 0.75 + r * 0.5;
-  const s = AC.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = 0.9 + r * 0.3;
-  const bp = AC.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = (big ? 1700 : 2600) + r * 1800; bp.Q.value = 1.4;
-  const g = AC.createGain(); env(g, t, 0.001, 0.11 * v, big ? 0.06 : 0.035); s.connect(bp).connect(g).connect(sfx); s.start(t, Math.random()); s.stop(t + 0.12);
-  const o = AC.createOscillator(), og = AC.createGain(); o.frequency.setValueAtTime((big ? 140 : 210) + r * 60, t); o.frequency.exponentialRampToValueAtTime(90, t + 0.05);
-  env(og, t, 0.002, 0.09 * v, big ? 0.09 : 0.05); o.connect(og).connect(sfx); o.start(t); o.stop(t + 0.15);
-  const s2 = AC.createBufferSource(); s2.buffer = noiseBuf; const hp = AC.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 3500;
-  const g2 = AC.createGain(); env(g2, t + 0.045 + r * 0.02, 0.001, 0.035 * v, 0.025); s2.connect(hp).connect(g2).connect(sfx); s2.start(t + 0.04, Math.random()); s2.stop(t + 0.12);
+/* ===== klaviatura: oldindan "yozib olingan" sintez tugma tovushlari (aniq tik-tak, shovqin emas) ===== */
+let nextKey = 0, KEYS = null, BIGKEYS = null;
+function makeKey(big, seed) {
+  const sr = AC.sampleRate, n = Math.floor(sr * 0.16), b = AC.createBuffer(1, n, sr), d = b.getChannelData(0);
+  let x = seed * 9301 + 49297; const rnd = () => ((x = (x * 9301 + 49297) % 233280) / 233280);
+  const hit = (t0, amp, scale) => {                     // bitta urilish: o'tkir tik + qopqoq rezonansi + korpus "tak"
+    const f1 = (big ? 1300 : 2100) + rnd() * 900, f2 = (big ? 3200 : 4600) + rnd() * 1500, fb = (big ? 120 : 190) + rnd() * 50;
+    for (let i = Math.floor(t0 * sr); i < n; i++) {
+      const t = i / sr - t0; if (t > 0.12) break;
+      const tick = (rnd() * 2 - 1) * Math.exp(-t / 0.0006);
+      const cap = (Math.sin(2 * Math.PI * f1 * t) * 0.55 + Math.sin(2 * Math.PI * f2 * t) * 0.3) * Math.exp(-t / (big ? 0.014 : 0.008));
+      const body = Math.sin(2 * Math.PI * fb * t * (1 - t * 3)) * Math.exp(-t / (big ? 0.03 : 0.016)) * (big ? 1.1 : 0.8);
+      d[i] += amp * (tick * 0.9 + cap * scale + body);
+    }
+  };
+  hit(0.002, 1, 1);                                     // bosish
+  hit(0.05 + rnd() * 0.025, 0.4, 0.8);                  // qo'yib yuborish (yengilroq)
+  let pk = 0; for (const v of d) pk = Math.max(pk, Math.abs(v)); for (let i = 0; i < n; i++) d[i] /= pk;
+  return b;
 }
-function keyClick(big) {                                // tez, lekin odamga o'xshash notekis ritm
+function key(t, big) {
+  if (!KEYS) { KEYS = [1, 2, 3, 4, 5, 6].map(s => makeKey(false, s)); BIGKEYS = [7, 8].map(s => makeKey(true, s)); }
+  const arr = big ? BIGKEYS : KEYS, s = AC.createBufferSource(), g = AC.createGain();
+  s.buffer = arr[Math.floor(Math.random() * arr.length)]; s.playbackRate.value = 0.94 + Math.random() * 0.12;
+  g.gain.value = (big ? 0.55 : 0.32 + Math.random() * 0.16);
+  s.connect(g).connect(sfx); s.start(t);
+}
+function keyClick(big) {                                // odamdek notekis ritm (~12 ta/s)
   const t = AC.currentTime; if (!big && t < nextKey) return;
-  key(t + 0.005, big); nextKey = t + 0.045 + Math.random() * 0.05;
+  key(t + 0.005, big); nextKey = t + 0.06 + Math.random() * 0.06;
 }
 function heart(t, g) {                               // yumshoq yurak urishi (lub-dub), do notasida
   for (const [dt, k] of [[0, 1], [0.17, 0.6]]) {
