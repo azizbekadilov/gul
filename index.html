@@ -49,6 +49,7 @@
 <div id="term"><pre id="out"></pre></div>
 <button id="mute" aria-label="Musiqa">♪</button>
 <audio id="music" src="love%20song.mp3" loop preload="auto"></audio>
+<audio id="typing" src="typing.mp3" preload="auto"></audio>
 
 <script type="module" id="flower-src">
 // ================= bouquet.js — living 3D lilies, made of code =================
@@ -491,37 +492,11 @@ function air(t, dur, f, peak, dec, type = "highpass") {
   const g = AC.createGain(); env(g, t, 0.003, peak, dec); s.connect(fl).connect(g).connect(sfx); s.start(t, Math.random()); s.stop(t + dur);
 }
 let lastClick = 0;
-/* ===== klaviatura: oldindan "yozib olingan" sintez tugma tovushlari (aniq tik-tak, shovqin emas) ===== */
-let nextKey = 0, KEYS = null, BIGKEYS = null;
-function makeKey(big, seed) {
-  const sr = AC.sampleRate, n = Math.floor(sr * 0.16), b = AC.createBuffer(1, n, sr), d = b.getChannelData(0);
-  let x = seed * 9301 + 49297; const rnd = () => ((x = (x * 9301 + 49297) % 233280) / 233280);
-  const hit = (t0, amp, scale) => {                     // bitta urilish: o'tkir tik + qopqoq rezonansi + korpus "tak"
-    const f1 = (big ? 1300 : 2100) + rnd() * 900, f2 = (big ? 3200 : 4600) + rnd() * 1500, fb = (big ? 120 : 190) + rnd() * 50;
-    for (let i = Math.floor(t0 * sr); i < n; i++) {
-      const t = i / sr - t0; if (t > 0.12) break;
-      const tick = (rnd() * 2 - 1) * Math.exp(-t / 0.0006);
-      const cap = (Math.sin(2 * Math.PI * f1 * t) * 0.55 + Math.sin(2 * Math.PI * f2 * t) * 0.3) * Math.exp(-t / (big ? 0.014 : 0.008));
-      const body = Math.sin(2 * Math.PI * fb * t * (1 - t * 3)) * Math.exp(-t / (big ? 0.03 : 0.016)) * (big ? 1.1 : 0.8);
-      d[i] += amp * (tick * 0.9 + cap * scale + body);
-    }
-  };
-  hit(0.002, 1, 1);                                     // bosish
-  hit(0.05 + rnd() * 0.025, 0.4, 0.8);                  // qo'yib yuborish (yengilroq)
-  let pk = 0; for (const v of d) pk = Math.max(pk, Math.abs(v)); for (let i = 0; i < n; i++) d[i] /= pk;
-  return b;
-}
-function key(t, big) {
-  if (!KEYS) { KEYS = [1, 2, 3, 4, 5, 6].map(s => makeKey(false, s)); BIGKEYS = [7, 8].map(s => makeKey(true, s)); }
-  const arr = big ? BIGKEYS : KEYS, s = AC.createBufferSource(), g = AC.createGain();
-  s.buffer = arr[Math.floor(Math.random() * arr.length)]; s.playbackRate.value = 0.94 + Math.random() * 0.12;
-  g.gain.value = (big ? 0.55 : 0.32 + Math.random() * 0.16);
-  s.connect(g).connect(sfx); s.start(t);
-}
-function keyClick(big) {                                // odamdek notekis ritm (~12 ta/s)
-  const t = AC.currentTime; if (!big && t < nextKey) return;
-  key(t + 0.005, big); nextKey = t + 0.06 + Math.random() * 0.06;
-}
+/* ===== klaviatura: haqiqiy yozib olingan typing ovozi (Pixabay, bepul litsenziya) ===== */
+const typing = document.getElementById("typing");
+function typingStart() { typing.currentTime = 0; typing.volume = 0.85; typing.play().catch(() => {}); }
+function typingStop() { const id = setInterval(() => { typing.volume = Math.max(0, typing.volume - 0.12); }, 30); setTimeout(() => { clearInterval(id); typing.pause(); }, 260); }  // iPhoneda volume ishlamaydi -> baribir to'xtaydi
+function keyClick() {}
 function heart(t, g) {                               // yumshoq yurak urishi (lub-dub), do notasida
   for (const [dt, k] of [[0, 1], [0.17, 0.6]]) {
     const o = AC.createOscillator(), gg = AC.createGain(); o.frequency.setValueAtTime(NOTE(36) * 1.6, t + dt); o.frequency.exponentialRampToValueAtTime(NOTE(36), t + dt + .08);
@@ -578,6 +553,7 @@ function startAll() {
   if (musicGain) music.play().then(() => music.pause()).catch(() => {});
   else { music.muted = true; music.play().then(() => { music.pause(); music.muted = false; }).catch(() => {}); }
   mute.style.display = "flex";
+  typingStart();
   let html = out.innerHTML.replace('<span id="cur"></span>', ""), li = 0, ci = 0;
   const t0 = performance.now();
   const TOTAL = SRC.reduce((n, l) => n + l.length + 1, 0), DUR = 1.7;
@@ -602,7 +578,7 @@ function logs(html) {
       document.getElementById("bar").innerHTML = "<span class='ok'>" + "█".repeat(n) + "</span>" + "░".repeat(20 - n) + " " + Math.round(p) + "%";
       if (p >= 100) { clearInterval(id); setTimeout(() => {
         if (!window.startBloom) { out.innerHTML += "\n<span class='err'>[ XATO ] internet aloqasini tekshiring va sahifani yangilang</span>"; return; }
-        if (AC) impact();
+        typingStop(); if (AC) impact();
         term.classList.add("glitch"); window.startBloom(); document.getElementById("title").classList.add("on");
         setTimeout(() => term.classList.add("gone"), 950); }, 160); }
     }, 45);
@@ -612,6 +588,7 @@ term.addEventListener("click", startAll);
 mute.addEventListener("click", () => {
   const off = mute.textContent === "♪"; mute.textContent = off ? "✕" : "♪";
   if (master) master.gain.value = off ? 0 : 1; else music.muted = off;
+  typing.muted = off;
 });
 </script>
 </body>
