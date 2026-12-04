@@ -491,7 +491,21 @@ function air(t, dur, f, peak, dec, type = "highpass") {
   const g = AC.createGain(); env(g, t, 0.003, peak, dec); s.connect(fl).connect(g).connect(sfx); s.start(t, Math.random()); s.stop(t + dur);
 }
 let lastClick = 0;
-function keyClick() { const t = AC.currentTime; if (t - lastClick < 0.045) return; lastClick = t; air(t, .03, 4500 + Math.random() * 2500, .018 + Math.random() * .015, .012); }
+let nextKey = 0;
+function key(t, big) {                                  // bitta tugma: "klik" (yuqori) + "tak" (tana, past)
+  const r = Math.random(), v = big ? 1.5 : 0.75 + r * 0.5;
+  const s = AC.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = 0.9 + r * 0.3;
+  const bp = AC.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = (big ? 1700 : 2600) + r * 1800; bp.Q.value = 1.4;
+  const g = AC.createGain(); env(g, t, 0.001, 0.11 * v, big ? 0.06 : 0.035); s.connect(bp).connect(g).connect(sfx); s.start(t, Math.random()); s.stop(t + 0.12);
+  const o = AC.createOscillator(), og = AC.createGain(); o.frequency.setValueAtTime((big ? 140 : 210) + r * 60, t); o.frequency.exponentialRampToValueAtTime(90, t + 0.05);
+  env(og, t, 0.002, 0.09 * v, big ? 0.09 : 0.05); o.connect(og).connect(sfx); o.start(t); o.stop(t + 0.15);
+  const s2 = AC.createBufferSource(); s2.buffer = noiseBuf; const hp = AC.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 3500;
+  const g2 = AC.createGain(); env(g2, t + 0.045 + r * 0.02, 0.001, 0.035 * v, 0.025); s2.connect(hp).connect(g2).connect(sfx); s2.start(t + 0.04, Math.random()); s2.stop(t + 0.12);
+}
+function keyClick(big) {                                // tez, lekin odamga o'xshash notekis ritm
+  const t = AC.currentTime; if (!big && t < nextKey) return;
+  key(t + 0.005, big); nextKey = t + 0.045 + Math.random() * 0.05;
+}
 function heart(t, g) {                               // yumshoq yurak urishi (lub-dub), do notasida
   for (const [dt, k] of [[0, 1], [0.17, 0.6]]) {
     const o = AC.createOscillator(), gg = AC.createGain(); o.frequency.setValueAtTime(NOTE(36) * 1.6, t + dt); o.frequency.exponentialRampToValueAtTime(NOTE(36), t + dt + .08);
@@ -548,28 +562,27 @@ function startAll() {
   if (musicGain) music.play().then(() => music.pause()).catch(() => {});
   else { music.muted = true; music.play().then(() => { music.pause(); music.muted = false; }).catch(() => {}); }
   mute.style.display = "flex";
-  if (AC) actionStart(4.4);
   let html = out.innerHTML.replace('<span id="cur"></span>', ""), li = 0, ci = 0;
   const t0 = performance.now();
-  const TOTAL = SRC.reduce((n, l) => n + l.length + 1, 0), DUR = 2.9;
+  const TOTAL = SRC.reduce((n, l) => n + l.length + 1, 0), DUR = 1.7;
   (function type() {
     const k = Math.min(1, (performance.now() - t0) / 1000 / DUR), want = Math.floor(TOTAL * k * k * (1.6 - 0.6 * k));
     let done = SRC.slice(0, li).reduce((n, l) => n + l.length + 1, 0) + ci;
     if (done < want && AC) keyClick();
-    while (done < want && li < SRC.length) { ci++; done++; if (ci > SRC[li].length) { html += hl(SRC[li]) + "\n"; li++; ci = 0; } }
+    while (done < want && li < SRC.length) { ci++; done++; if (ci > SRC[li].length) { html += hl(SRC[li]) + "\n"; li++; ci = 0; if (AC && Math.random() < 0.25) keyClick(true); } }
     out.innerHTML = html + (li < SRC.length ? esc(SRC[li].slice(0, ci)) : "") + '<span id="cur"></span>';
     out.scrollIntoView(false);
     if (li < SRC.length) requestAnimationFrame(type); else logs(html);
   })();
 }
 function logs(html) {
-  startMusic(1.4);                                   // musiqa gul chiqishidan ~1.2 s oldin kirib keladi
+  startMusic(1.0);                                   // musiqa gul chiqishidan ~1.2 s oldin kirib keladi
   let i = 0;
   (function next() {
-    if (i < LOG.length) { html += LOG[i++] + "\n"; out.innerHTML = html + '<span id="cur"></span>'; out.scrollIntoView(false); setTimeout(next, 130); return; }
+    if (i < LOG.length) { html += LOG[i++] + "\n"; out.innerHTML = html + '<span id="cur"></span>'; out.scrollIntoView(false); if (AC) keyClick(true); setTimeout(next, 85); return; }
     let p = 0;
     const id = setInterval(() => {
-      p = Math.min(100, p + 8 + Math.random() * 8); const n = Math.round(p / 5);
+      p = Math.min(100, p + 12 + Math.random() * 10); const n = Math.round(p / 5);
       document.getElementById("bar").innerHTML = "<span class='ok'>" + "█".repeat(n) + "</span>" + "░".repeat(20 - n) + " " + Math.round(p) + "%";
       if (p >= 100) { clearInterval(id); setTimeout(() => {
         if (!window.startBloom) { out.innerHTML += "\n<span class='err'>[ XATO ] internet aloqasini tekshiring va sahifani yangilang</span>"; return; }
