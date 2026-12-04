@@ -49,7 +49,6 @@
 <div id="term"><pre id="out"></pre></div>
 <button id="mute" aria-label="Musiqa">♪</button>
 <audio id="music" src="love%20song.mp3" loop preload="auto"></audio>
-<audio id="typing" src="typing.mp3" preload="auto"></audio>
 
 <script type="module" id="flower-src">
 // ================= bouquet.js — living 3D lilies, made of code =================
@@ -493,9 +492,21 @@ function air(t, dur, f, peak, dec, type = "highpass") {
 }
 let lastClick = 0;
 /* ===== klaviatura: haqiqiy yozib olingan typing ovozi (Pixabay, bepul litsenziya) ===== */
-const typing = document.getElementById("typing");
-function typingStart() { typing.currentTime = 0; typing.volume = 0.85; typing.play().catch(() => {}); }
-function typingStop() { const id = setInterval(() => { typing.volume = Math.max(0, typing.volume - 0.12); }, 30); setTimeout(() => { clearInterval(id); typing.pause(); }, 260); }  // iPhoneda volume ishlamaydi -> baribir to'xtaydi
+// iPhone bir vaqtda faqat bitta <audio> o'ynatadi -> typing WebAudio buferi orqali (musiqaga xalaqit bermaydi)
+const typingData = fetch("typing.mp3").then(r => r.arrayBuffer()).catch(() => null);
+let typingSrc = null, typingG = null, typingOn = false;
+function typingStart() {
+  if (!AC) return; typingOn = true;
+  typingData.then(ab => ab && AC.decodeAudioData(ab.slice(0))).then(buf => {
+    if (!buf || !typingOn) return;
+    typingSrc = AC.createBufferSource(); typingSrc.buffer = buf; typingG = AC.createGain(); typingG.gain.value = 0.9;
+    typingSrc.connect(typingG).connect(master); typingSrc.start();
+  }).catch(() => {});
+}
+function typingStop() {
+  typingOn = false; if (!typingSrc) return; const t = AC.currentTime;
+  typingG.gain.setValueAtTime(typingG.gain.value, t); typingG.gain.linearRampToValueAtTime(0, t + 0.25); typingSrc.stop(t + 0.3);
+}
 function keyClick() {}
 function heart(t, g) {                               // yumshoq yurak urishi (lub-dub), do notasida
   for (const [dt, k] of [[0, 1], [0.17, 0.6]]) {
@@ -548,6 +559,7 @@ function startMusic(fade) {
 }
 function startAll() {
   if (started) return; started = true;
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}   // iPhone ovozsiz rejimda ham eshitilsin
   try { initAudio(); AC.resume(); } catch (e) {}
   // musiqa shu bosishda "ochib" qo'yiladi (telefon ruxsati uchun), hozircha ovozsiz
   if (musicGain) music.play().then(() => music.pause()).catch(() => {});
@@ -588,7 +600,6 @@ term.addEventListener("click", startAll);
 mute.addEventListener("click", () => {
   const off = mute.textContent === "♪"; mute.textContent = off ? "✕" : "♪";
   if (master) master.gain.value = off ? 0 : 1; else music.muted = off;
-  typing.muted = off;
 });
 </script>
 </body>
