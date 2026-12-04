@@ -446,22 +446,84 @@ out.innerHTML = [
   '<span class="dim">[ <span class="ok">!</span> ] shifrlangan fayl topildi: bouquet.js</span>',
   '<span class="dim">[ ? ] ochish uchun ekranga bosing</span>', ''].join("\n") + '<span id="cur"></span>';
 
-const SRC = document.getElementById("flower-src").textContent.split("\n").filter(l => l.trim() && l.length < 150).slice(0, 80);
+const SRC = document.getElementById("flower-src").textContent.split("\n").filter(l => l.trim() && l.length < 150).slice(0, 48);
 const LOG = ["", "<span class='ok'>root@love</span>:~$ node bouquet.js --render --webgl",
   "<span class='dim'>[ OK ]</span> shaderlar kompilyatsiya qilindi",
   "<span class='dim'>[ OK ]</span> 3 x lilium · 2 g'uncha · 5 barg · 8 460 tuk",
   "<span class='dim'>[ OK ]</span> shamol fizikasi · 18 changdon · chang zarralari",
   "<span class='dim'>[ .. ]</span> render: <span id='bar'></span>"];
 let started = false;
+/* ===== ekshen ovoz: hammasi WebAudio bilan sintez qilinadi (fayl kerak emas) ===== */
+let AC, master, musicGain, sfxBus, noiseBuf, riserNodes = [];
+function initAudio() {
+  AC = new (window.AudioContext || window.webkitAudioContext)();
+  master = AC.createGain(); master.connect(AC.destination);
+  sfxBus = AC.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
+  try { musicGain = AC.createGain(); musicGain.gain.value = 0; AC.createMediaElementSource(music).connect(musicGain).connect(master); }
+  catch (e) { musicGain = null; }
+  noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
+  const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+}
+const env = (g, t, a, peak, dec) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); };
+function noise(t, dur, type, f, peak, dec, q = 1) {
+  const s = AC.createBufferSource(); s.buffer = noiseBuf; const fl = AC.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+  const g = AC.createGain(); env(g, t, 0.002, peak, dec); s.connect(fl).connect(g).connect(sfxBus); s.start(t, Math.random() * .5); s.stop(t + dur);
+}
+function kick(t, peak = 0.7, f0 = 150, f1 = 42, dec = 0.35) {
+  const o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dec * .4);
+  env(g, t, 0.003, peak, dec); o.connect(g).connect(sfxBus); o.start(t); o.stop(t + dec + .05);
+}
+function beep(t, f, dur = 0.06, peak = 0.08, type = "square") {
+  const o = AC.createOscillator(), g = AC.createGain(), fl = AC.createBiquadFilter(); fl.type = "lowpass"; fl.frequency.value = 3200;
+  o.type = type; o.frequency.value = f; env(g, t, 0.002, peak, dur); o.connect(fl).connect(g).connect(sfxBus); o.start(t); o.stop(t + dur + .05);
+}
+let lastClick = 0;
+function keyClick() { const t = AC.currentTime; if (t - lastClick < 0.028) return; lastClick = t;
+  noise(t, .04, "highpass", 2500 + Math.random() * 2500, 0.05 + Math.random() * .05, .018); }
+function actionStart(len) {               // past "yurak urishi" + ko'tariluvchi riser + dron
+  const t0 = AC.currentTime + 0.02;
+  let t = t0, step = 0.5;
+  while (t < t0 + len - 0.1) { kick(t, 0.55); noise(t, .1, "bandpass", 180, .12, .08, 2); t += step; step = Math.max(0.13, step * 0.88); }
+  const s = AC.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+  const bp = AC.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 5; bp.frequency.setValueAtTime(250, t0); bp.frequency.exponentialRampToValueAtTime(7000, t0 + len);
+  const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.22, t0 + len);
+  s.connect(bp).connect(g).connect(sfxBus); s.start(t0);
+  const o = AC.createOscillator(); o.type = "sawtooth"; o.frequency.setValueAtTime(55, t0); o.frequency.exponentialRampToValueAtTime(440, t0 + len);
+  const lp = AC.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.setValueAtTime(200, t0); lp.frequency.exponentialRampToValueAtTime(2500, t0 + len);
+  const og = AC.createGain(); og.gain.setValueAtTime(0.0001, t0); og.gain.exponentialRampToValueAtTime(0.07, t0 + len);
+  o.connect(lp).connect(og).connect(sfxBus); o.start(t0);
+  const sub = AC.createOscillator(), sg = AC.createGain(); sub.frequency.value = 41.2; sg.gain.setValueAtTime(0.0001, t0); sg.gain.exponentialRampToValueAtTime(0.18, t0 + 1);
+  sub.connect(sg).connect(sfxBus); sub.start(t0);
+  riserNodes = [[s, g], [o, og], [sub, sg]];
+}
+function impact() {                       // gul chiqish payti: zarba + glitch + "whoosh"
+  const t = AC.currentTime;
+  for (const [n, g] of riserNodes) { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.exponentialRampToValueAtTime(0.0001, t + .08); n.stop(t + .1); }
+  kick(t, 1.0, 120, 28, 1.4); noise(t, 1.6, "lowpass", 900, .5, 1.3);
+  for (let i = 0; i < 7; i++) beep(t + i * .035, 200 + Math.random() * 1800, .03, .06);
+  noise(t + .05, 2.5, "highpass", 4000, .08, 2.2);
+}
+function startMusic() {
+  if (!musicGain) { music.currentTime = 0; music.volume = 0; music.play().catch(() => {}); let v = 0;
+    const id = setInterval(() => { v = Math.min(.85, v + .03); music.volume = v; if (v >= .85) clearInterval(id); }, 100); return; }
+  music.currentTime = 0; music.muted = false; music.play().catch(() => {});
+  const t = AC.currentTime; musicGain.gain.cancelScheduledValues(t); musicGain.gain.setValueAtTime(0.0001, t);
+  musicGain.gain.exponentialRampToValueAtTime(0.9, t + 2.5);
+}
 function startAll() {
   if (started) return; started = true;
-  music.play().then(() => { music.volume = 0; let v = 0; const id = setInterval(() => { v = Math.min(.85, v + .03); music.volume = v; if (v >= .85) clearInterval(id); }, 120); mute.style.display = "flex"; }).catch(() => {});
+  try { initAudio(); AC.resume(); } catch (e) {}
+  // musiqa shu bosishda "ochib" qo'yiladi (telefon ruxsati uchun), lekin hozircha ovozsiz
+  if (musicGain) music.play().catch(() => {}); else { music.muted = true; music.play().then(() => { music.pause(); music.muted = false; }).catch(() => {}); }
+  mute.style.display = "flex";
+  if (AC) actionStart(4.7);
   let html = out.innerHTML.replace('<span id="cur"></span>', ""), li = 0, ci = 0;
   const t0 = performance.now();
-  const TOTAL = SRC.reduce((n, l) => n + l.length + 1, 0), DUR = 6.2;
+  const TOTAL = SRC.reduce((n, l) => n + l.length + 1, 0), DUR = 3.0;
   (function type() {
     const k = Math.min(1, (performance.now() - t0) / 1000 / DUR), want = Math.floor(TOTAL * k * k * (1.6 - 0.6 * k));
     let done = SRC.slice(0, li).reduce((n, l) => n + l.length + 1, 0) + ci;
+    if (done < want && AC) keyClick();
     while (done < want && li < SRC.length) { ci++; done++; if (ci > SRC[li].length) { html += hl(SRC[li]) + "\n"; li++; ci = 0; } }
     out.innerHTML = html + (li < SRC.length ? esc(SRC[li].slice(0, ci)) : "") + '<span id="cur"></span>';
     out.scrollIntoView(false);
@@ -471,19 +533,25 @@ function startAll() {
 function logs(html) {
   let i = 0;
   (function next() {
-    if (i < LOG.length) { html += LOG[i++] + "\n"; out.innerHTML = html + '<span id="cur"></span>'; out.scrollIntoView(false); setTimeout(next, 260); return; }
+    if (i < LOG.length) { html += LOG[i++] + "\n"; out.innerHTML = html + '<span id="cur"></span>'; out.scrollIntoView(false);
+      if (AC) beep(AC.currentTime, 880 + i * 110, .05, .07); setTimeout(next, 150); return; }
     let p = 0;
     const id = setInterval(() => {
-      p = Math.min(100, p + 4 + Math.random() * 9); const n = Math.round(p / 5);
+      p = Math.min(100, p + 7 + Math.random() * 8); const n = Math.round(p / 5);
       document.getElementById("bar").innerHTML = "<span class='ok'>" + "█".repeat(n) + "</span>" + "░".repeat(20 - n) + " " + Math.round(p) + "%";
+      if (AC) beep(AC.currentTime, 400 + p * 12, .03, .05, "sine");
       if (p >= 100) { clearInterval(id); setTimeout(() => {
         if (!window.startBloom) { out.innerHTML += "\n<span class='err'>[ XATO ] internet aloqasini tekshiring va sahifani yangilang</span>"; return; }
-        term.classList.add("glitch"); window.startBloom(); setTimeout(() => term.classList.add("gone"), 950); }, 350); }
-    }, 70);
+        if (AC) impact();
+        term.classList.add("glitch"); window.startBloom(); setTimeout(startMusic, 250); setTimeout(() => term.classList.add("gone"), 950); }, 220); }
+    }, 45);
   })();
 }
 term.addEventListener("click", startAll);
-mute.addEventListener("click", () => { music.muted = !music.muted; mute.textContent = music.muted ? "✕" : "♪"; });
+mute.addEventListener("click", () => {
+  const off = mute.textContent === "♪"; mute.textContent = off ? "✕" : "♪";
+  if (master) master.gain.value = off ? 0 : 1; else music.muted = off;
+});
 </script>
 </body>
 </html>
