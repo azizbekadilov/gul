@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>bouquet.js</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;-webkit-tap-highlight-color:transparent}
+  canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #vig{position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at 50% 45%,#0000 45%,#000c 100%)}
+  #term{position:fixed;inset:0;z-index:3;background:#000;color:#3dff8a;cursor:pointer;
+    font:13px/1.45 ui-monospace,"Cascadia Code",Menlo,Consolas,"Courier New",monospace;padding:max(18px,env(safe-area-inset-top)) 16px 16px;box-sizing:border-box;overflow:hidden}
+  #term pre{margin:0;white-space:pre-wrap;word-break:break-all;text-shadow:0 0 6px #22ff7a66}
+  #term .k{color:#ff5fa8} #term .n{color:#ffb454} #term .s{color:#ffe66d} #term .c{color:#4f7a62} #term .f{color:#6ad8ff}
+  #term .ok{color:#fff} #term .dim{color:#2c8a52} #term .err{color:#ff5555}
+  #cur{display:inline-block;width:.6em;height:1.1em;background:#3dff8a;vertical-align:-2px;animation:bl 1s steps(1) infinite;box-shadow:0 0 8px #3dff8a}
+  #term.glitch{animation:gl .9s steps(9) forwards}
+  #term.gone{display:none}
+  #mute{position:fixed;top:max(14px,env(safe-area-inset-top));right:14px;z-index:5;width:40px;height:40px;border-radius:50%;
+    border:1px solid #ffffff30;background:#ffffff12;color:#fff;font-size:17px;display:none;align-items:center;justify-content:center;cursor:pointer}
+  @keyframes bl{50%{opacity:0}}
+  @keyframes gl{
+    0%{clip-path:inset(0);transform:none;filter:none}
+    20%{clip-path:inset(10% 0 55% 0);transform:translateX(-18px);filter:hue-rotate(90deg)}
+    40%{clip-path:inset(60% 0 8% 0);transform:translateX(22px);filter:hue-rotate(200deg) saturate(3)}
+    60%{clip-path:inset(30% 0 40% 0);transform:translateX(-10px) skewX(12deg)}
+    80%{clip-path:inset(48% 0 49% 0);transform:scaleX(1.4);opacity:.7}
+    100%{clip-path:inset(50% 0 50% 0);opacity:0}}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vig"></div>
+<div id="term"><pre id="out"></pre></div>
+<button id="mute" aria-label="Musiqa">♪</button>
+<audio id="music" src="love%20song.mp3" loop preload="auto"></audio>
+
+<script type="module" id="flower-src">
+// ================= bouquet.js — living 3D lilies, made of code =================
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.92;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x030104);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+// --- yorug'lik: iliq asosiy, pushti kontur (orqadan), sovuq to'ldiruvchi ---
+scene.add(new THREE.HemisphereLight(0xfff0f4, 0x14040c, 0.5));
+const key = new THREE.DirectionalLight(0xfff2e4, 1.9); key.position.set(2.5, 5, 6); scene.add(key);
+const rim = new THREE.DirectionalLight(0xff5c96, 3.0); rim.position.set(-4, 3, -6); scene.add(rim);
+const fill = new THREE.DirectionalLight(0x8090ff, 0.7); fill.position.set(5, -2, 1); scene.add(fill);
+
+function seeded(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R = seeded(2412), rr = (a, b) => a + (b - a) * R();
+const smooth = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+
+// ================= shamol (barcha harakat shu yerdan) =================
+const wind = { t: 0, gust: 0,
+  at(ph, f = 1) { const t = this.t; return (Math.sin(t * 1.1 * f + ph) * .5 + Math.sin(t * 2.3 * f + ph * 1.7) * .3
+    + Math.sin(t * 4.7 * f + ph * 2.9) * .12) * (0.55 + this.gust); } };
+
+// ================= gulbarg teksturasi: rang + bo'rtiqlik (bump) =================
+function petalTexture(kind) {
+  const W = kind === 'lily' ? 2048 : 1024, H = W / 2, cy = H / 2;
+  const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')]; };
+  const [c, g] = mk(), [cb, b] = mk();
+  const lin = (ctx, stops, vertical) => { const gr = vertical ? ctx.createLinearGradient(0, 0, 0, H) : ctx.createLinearGradient(0, 0, W, 0);
+    stops.forEach(([p, col]) => gr.addColorStop(p, col)); return gr; };
+  b.fillStyle = '#808080'; b.fillRect(0, 0, W, H);
+  if (kind === 'lily') {
+    g.fillStyle = lin(g, [[0, '#c9df72'], [0.045, '#d9607a'], [0.12, '#85052f'], [0.45, '#9e0a41'], [0.75, '#b81656'], [1, '#d64585']]);
+    g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 90; i++) {                    // rang notekisligi (tabiiy dog'lar)
+      const x = rr(0, W), y = rr(0, H), r = rr(60, 260), gr = g.createRadialGradient(x, y, 0, x, y, r);
+      const col = R() < .5 ? '120,0,40' : '230,60,120';
+      gr.addColorStop(0, `rgba(${col},${rr(.08, .2)})`); gr.addColorStop(1, `rgba(${col},0)`);
+      g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    for (let i = 0; i < 260; i++) {                   // tomirlar: asosdan uchiga yelpig'ich
+      const y0 = cy + rr(-60, 60), y1 = rr(20, H - 20), dark = R() < .75;
+      const path = ctx => { ctx.beginPath(); ctx.moveTo(0, y0); ctx.bezierCurveTo(W * .3, y0 + (y1 - y0) * .2, W * .6, y1 + rr(-40, 40), W, y1); };
+      g.strokeStyle = dark ? `rgba(85,0,30,${rr(.06, .16)})` : `rgba(255,150,190,${rr(.05, .12)})`; g.lineWidth = rr(1, 3); path(g); g.stroke();
+      b.strokeStyle = 'rgba(40,40,40,.35)'; b.lineWidth = 2.5; path(b); b.stroke();
+    }
+    g.fillStyle = lin(g, [[0, 'rgba(255,248,252,1)'], [0.06, 'rgba(255,228,240,.85)'], [0.12, 'rgba(255,170,205,.3)'], [0.2, 'rgba(255,170,205,0)'],
+                          [0.8, 'rgba(255,170,205,0)'], [0.88, 'rgba(255,170,205,.3)'], [0.94, 'rgba(255,228,240,.85)'], [1, 'rgba(255,248,252,1)']], true);
+    g.fillRect(W * .05, 0, W * .95, H);
+    g.filter = 'blur(6px)';                            // markaziy nektar chizig'i (sariq-yashil)
+    for (let x = 0; x < W * .62; x += 3) { const k = x / (W * .62), w = 70 * (1 - k) + 6;
+      g.fillStyle = `hsla(${76 - k * 34},95%,${58 - k * 14}%,${0.95 * (1 - k * k)})`; g.fillRect(x, cy - w / 2, 3, w); }
+    g.filter = 'none';
+    b.fillStyle = 'rgba(20,20,20,.6)'; b.fillRect(0, cy - 10, W * .6, 20);  // chuqur ariqcha
+    for (let i = 0; i < 1300; i++) {                  // bo'rtib turgan to'q dog'chalar
+      const x = Math.pow(R(), 1.4) * W * .78 + W * .04, spread = 0.82 * (1 - x / (W * 1.4));
+      const y = cy + rr(-1, 1) * H * .5 * spread;
+      if (Math.abs(y - cy) < 26 && x < W * .55) continue;
+      const r = rr(7, 24) * (1 - x / (W * 1.1)), ry = r * rr(.6, 1);
+      const gr = g.createRadialGradient(x - r * .3, y - r * .3, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(95,0,30,1)'); gr.addColorStop(.65, 'rgba(55,0,18,.95)'); gr.addColorStop(1, 'rgba(70,0,24,0)');
+      g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, r, ry, 0, 0, 7); g.fill();
+      const gb = b.createRadialGradient(x, y, 0, x, y, r * 1.1); gb.addColorStop(0, 'rgba(255,255,255,.9)'); gb.addColorStop(1, 'rgba(255,255,255,0)');
+      b.fillStyle = gb; b.beginPath(); b.arc(x, y, r * 1.1, 0, 7); b.fill();
+    }
+    for (let i = 0; i < 900; i++) {                   // asos yonidagi papillalar (mayda bo'rtiqlar)
+      const x = rr(W * .03, W * .3), y = cy + rr(-1, 1) * H * .28 * (1 - x / W);
+      const r = rr(2, 5), gb = b.createRadialGradient(x, y, 0, x, y, r);
+      gb.addColorStop(0, 'rgba(255,255,255,.95)'); gb.addColorStop(1, 'rgba(255,255,255,0)'); b.fillStyle = gb; b.fillRect(x - r, y - r, 2 * r, 2 * r);
+      g.fillStyle = `rgba(${R() < .5 ? '150,10,55' : '240,170,200'},.5)`; g.beginPath(); g.arc(x, y, r * .6, 0, 7); g.fill();
+    }
+  } else if (kind === 'leaf') {
+    g.fillStyle = lin(g, [[0, '#2a5216'], [0.5, '#3b7321'], [1, '#5f9932']]); g.fillRect(0, 0, W, H);
+    g.fillStyle = lin(g, [[0, 'rgba(170,215,110,.45)'], [0.22, 'rgba(0,0,0,0)'], [0.78, 'rgba(0,0,0,0)'], [1, 'rgba(170,215,110,.45)']], true); g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 70; i++) { const y = cy + rr(-H * .45, H * .45);
+      g.strokeStyle = `rgba(20,50,10,${rr(.12, .28)})`; g.lineWidth = rr(1, 2.5); g.beginPath(); g.moveTo(0, cy + (y - cy) * .15); g.lineTo(W, y); g.stroke();
+      b.strokeStyle = 'rgba(40,40,40,.5)'; b.lineWidth = 2; b.beginPath(); b.moveTo(0, cy + (y - cy) * .15); b.lineTo(W, y); b.stroke(); }
+    g.fillStyle = 'rgba(205,240,150,.55)'; g.fillRect(0, cy - 6, W, 12);
+  } else {                                             // g'uncha: yashildan pushtiga, tomirli
+    g.fillStyle = lin(g, [[0, '#4f8526'], [0.4, '#8fbc4e'], [0.72, '#d07c9c'], [1, '#e9a6c1']]); g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 60; i++) { const y = cy + rr(-H * .45, H * .45); g.strokeStyle = `rgba(40,80,20,${rr(.1, .25)})`; g.lineWidth = rr(1, 2);
+      g.beginPath(); g.moveTo(0, cy + (y - cy) * .3); g.lineTo(W, y); g.stroke(); }
+    g.fillStyle = lin(g, [[0, 'rgba(255,255,255,.3)'], [0.3, 'rgba(0,0,0,0)'], [0.7, 'rgba(0,0,0,0)'], [1, 'rgba(255,255,255,.3)']], true); g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(40,80,20,.4)'; g.fillRect(0, cy - 8, W, 16);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const tb = new THREE.CanvasTexture(cb); tb.anisotropy = 8;
+  return { map: t, bump: tb };
+}
+const TEX = { lily: petalTexture('lily'), leaf: petalTexture('leaf'), bud: petalTexture('bud') };
+
+// ================= materiallar (oldi/orqa tomoni farqli, yorug'lik o'tadi) =================
+const solidMats = [];
+function petalMat(tx, sheen, back, backMix, glow) {
+  const m = new THREE.MeshPhysicalMaterial({ map: tx.map, bumpMap: tx.bump, bumpScale: 0.15, side: THREE.DoubleSide,
+    roughness: 0.55, sheen: 0.55, sheenColor: new THREE.Color(sheen), sheenRoughness: 0.4, clearcoat: 0.18, clearcoatRoughness: 0.35,
+    envMapIntensity: 0.45, transparent: true, opacity: 0 });
+  m.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        if (gl_FrontFacing) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${back}), ${backMix});`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * ${glow};`);
+  };
+  solidMats.push(m); return m;
+}
+const M = {
+  lily: petalMat(TEX.lily, 0xa0204e, '0.93,0.58,0.72', 0.5, 0.05),
+  leaf: petalMat(TEX.leaf, 0x9fd070, '0.5,0.7,0.35', 0.3, 0.05),
+  bud: petalMat(TEX.bud, 0xd6f0a0, '0.75,0.85,0.55', 0.2, 0.06),
+  stem: new THREE.MeshStandardMaterial({ color: 0x2f5c1d, roughness: 0.5, transparent: true, opacity: 0 }),
+  fil: new THREE.MeshPhysicalMaterial({ color: 0xcfe39a, roughness: 0.4, clearcoat: .3, transparent: true, opacity: 0 }),
+  anther: new THREE.MeshStandardMaterial({ color: 0x6e2408, roughness: 1, emissive: 0x2a0800, transparent: true, opacity: 0 }),
+  pistil: new THREE.MeshPhysicalMaterial({ color: 0x9cc456, roughness: 0.3, clearcoat: 1, clearcoatRoughness: .1, transparent: true, opacity: 0 }),
+  stigma: new THREE.MeshPhysicalMaterial({ color: 0x5e8a2a, roughness: 0.2, clearcoat: 1, clearcoatRoughness: .05, transparent: true, opacity: 0 }),
+};
+solidMats.push(M.stem, M.fil, M.anther, M.pistil, M.stigma);
+const wireMat = new THREE.MeshBasicMaterial({ color: 0x3dff8a, wireframe: true, transparent: true, opacity: 0 });
+function addMesh(parent, geo, mat) {
+  const m = new THREE.Mesh(geo, mat); parent.add(m);
+  m.add(new THREE.Mesh(geo, wireMat));                 // "kod" ko'rinishidagi sim-karkas
+  return m;
+}
+// yumaloq nuqtalar (chang, uchqun, bokeh) uchun umumiy shader
+function dotMaterial(additive) {
+  return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    uniforms: { uA: { value: 0 }, uPR: { value: renderer.getPixelRatio() } },
+    vertexShader: `attribute float size; attribute vec3 color; attribute float alpha; uniform float uPR; varying vec3 vC; varying float vA;
+      void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); gl_Position = projectionMatrix*mv; vC = color; vA = alpha;
+        gl_PointSize = size*uPR*(10.0/-mv.z); }`,
+    fragmentShader: `uniform float uA; varying vec3 vC; varying float vA;
+      void main(){ float d = length(gl_PointCoord-0.5); float a = smoothstep(0.5,0.15,d); if (a < 0.01) discard;
+        gl_FragColor = vec4(vC, a*vA*uA); }` });
+}
+const dots = [];
+
+// ================= gulbarg geometriyasi + tirik harakat =================
+const SU = 44, SV = 22;
+function shapePetal(pt) {
+  const { geo, p } = pt, pos = geo.attributes.position;
+  const fl = p.open * p.amp * wind.at(p.ph, p.fq);    // shu gulbargning shamoldagi tebranishi
+  const px = [], py = [], pa = [];
+  let x = 0, y = 0;
+  for (let i = 0; i <= SU; i++) {
+    const u = i / SU;
+    const aOpen = p.a0 + fl * 0.35 - (p.curl + fl * 0.9) * Math.pow(u, 1.35);
+    const aClosed = 1.4 + 0.3 * u;
+    const a = aClosed + (aOpen - aClosed) * p.open;
+    px.push(x); py.push(y); pa.push(a);
+    x += Math.cos(a) * p.L / SU; y += Math.sin(a) * p.L / SU;
+  }
+  const wm = 0.58 + 0.42 * p.open, tw = (p.twist + fl * 0.5) * p.open;
+  for (let iy = 0; iy <= SV; iy++) for (let ix = 0; ix <= SU; ix++) {
+    const u = ix / SU, v = 1 - 2 * iy / SV;
+    const w = p.W * wm * Math.pow(Math.sin(Math.PI * Math.min(u, 0.985)), p.shape) * (1 - 0.3 * u);
+    const wave = p.ruf * p.W * Math.sin(u * p.wf + p.seed + (v > 0 ? 0 : 2.1)) * Math.pow(Math.abs(v), 3) * p.open * Math.min(1, u * 3);
+    const d = p.cup * w * v * v - 0.08 * w * Math.exp(-v * v / 0.012) * (1 - u * .7) + wave;
+    const lat = v * w, ang = tw * u * u, c = Math.cos(ang), s = Math.sin(ang);
+    const lat2 = lat * c - d * s, d2 = lat * s + d * c;
+    const a = pa[ix];
+    pos.setXYZ(iy * (SU + 1) + ix, px[ix] - Math.sin(a) * d2, py[ix] + Math.cos(a) * d2, lat2);
+  }
+  pos.needsUpdate = true; geo.computeVertexNormals();
+  if (pt.hair) updateHair(pt);
+}
+
+// --- gulbarg qirrasidagi oq tuklar (namunadagi momiq qirra) ---
+const hairMat = new THREE.LineBasicMaterial({ color: 0xfff2f7, transparent: true, opacity: 0, depthWrite: false });
+function addHair(pt, mesh, n) {
+  const h = []; for (let i = 0; i < n; i++) {
+    const side = R() < .5 ? 0 : SV, uf = 0.03 + Math.pow(R(), 0.8) * 0.96;
+    h.push({ side, ix: Math.min(SU - 1, Math.floor(uf * SU)), fr: (uf * SU) % 1, len: rr(0.012, 0.05) * (1.1 - uf * .4),
+      j: [rr(-.5, .5), rr(-.5, .5), rr(-.5, .5)], ph: rr(0, 6) });
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+  const ls = new THREE.LineSegments(g, hairMat); ls.frustumCulled = false; mesh.add(ls);
+  pt.hair = { h, g };
+}
+function updateHair(pt) {
+  const P = pt.geo.attributes.position.array, A = pt.hair.g.attributes.position.array, row = SU + 1;
+  const V = (iy, ix, k) => P[(iy * row + ix) * 3 + k];
+  pt.hair.h.forEach((h, i) => {
+    const inner = h.side === 0 ? 1 : SV - 1;
+    for (let k = 0; k < 3; k++) {
+      const b = V(h.side, h.ix, k) * (1 - h.fr) + V(h.side, h.ix + 1, k) * h.fr;
+      const q = V(inner, h.ix, k) * (1 - h.fr) + V(inner, h.ix + 1, k) * h.fr;
+      A[i * 6 + k] = b; A[i * 6 + 3 + k] = b - q;
+    }
+    let dx = A[i * 6 + 3], dy = A[i * 6 + 4], dz = A[i * 6 + 5];
+    const l = Math.hypot(dx, dy, dz) || 1, sw = Math.sin(wind.t * 6 + h.ph) * .25;
+    dx = dx / l + h.j[0] + sw * .3; dy = dy / l + h.j[1] + sw; dz = dz / l + h.j[2];
+    const l2 = Math.hypot(dx, dy, dz) || 1;
+    A[i * 6 + 3] = A[i * 6] + dx / l2 * h.len; A[i * 6 + 4] = A[i * 6 + 1] + dy / l2 * h.len; A[i * 6 + 5] = A[i * 6 + 2] + dz / l2 * h.len;
+  });
+  pt.hair.g.attributes.position.needsUpdate = true;
+}
+
+// ================= lilya (yoki g'uncha) =================
+const flowers = [], anthers = [];
+function makeFlower(kind, opts = {}) {
+  const grp = new THREE.Group(), head = new THREE.Group(), petals = [];
+  grp.add(head);
+  const mat = kind === 'lily' ? M.lily : M.bud;
+  for (let k = 0; k < 6; k++) {
+    const inner = k % 2 === 1, piv = new THREE.Group();
+    piv.rotation.y = k * Math.PI / 3 + rr(-.1, .1); head.add(piv);
+    const geo = new THREE.PlaneGeometry(1, 1, SU, SV);
+    const m = addMesh(piv, geo, mat); m.position.set(0.02, inner ? 0.02 : 0, 0);
+    const p = { L: (inner ? 1.0 : 1.08) * rr(.94, 1.04), W: inner ? 0.36 : 0.27, a0: rr(.62, .86), curl: rr(1.9, 2.35),
+      seed: rr(0, 6), open: 0, shape: inner ? 0.6 : 0.68, cup: inner ? 0.3 : 0.22, ruf: inner ? 0.09 : 0.05, wf: rr(16, 24),
+      twist: rr(-.5, .5), ph: rr(0, 6), fq: rr(.8, 1.3), amp: rr(.05, .09) };
+    if (kind !== 'lily') { p.L *= 0.78; p.W *= 0.95; p.ruf = 0; p.amp = .02; }
+    const pt = { geo, p }; if (kind === 'lily') addHair(pt, m, inner ? 520 : 420);
+    shapePetal(pt); petals.push(pt);
+  }
+  const stam = new THREE.Group(); head.add(stam);
+  if (kind === 'lily') {
+    for (let k = 0; k < 6; k++) {                     // changchilar: ip + tebranadigan changdon
+      const az = k * Math.PI / 3 + Math.PI / 6 + rr(-.18, .18), ca = Math.cos(az), sa = Math.sin(az), s = rr(.92, 1.1);
+      const P = (r, h) => new THREE.Vector3(ca * r * s, h * s, -sa * r * s);
+      const curve = new THREE.CatmullRomCurve3([P(0, 0), P(.1, .42), P(.32, .74), P(.58, .8), P(.7, .72)]);
+      addMesh(stam, new THREE.TubeGeometry(curve, 32, 0.0085, 6), M.fil);
+      const piv = new THREE.Group(); piv.position.copy(P(.7, .72)); piv.rotation.y = az + Math.PI / 2; stam.add(piv);
+      const swing = new THREE.Group(); piv.add(swing);
+      const an = addMesh(swing, new THREE.CapsuleGeometry(0.03, 0.16, 6, 10), M.anther); an.rotation.z = Math.PI / 2;
+      an.scale.set(1, 1, 0.75);
+      // changdon sirtidagi chang donachalari
+      const n = 90, pa = new Float32Array(n * 3), cl = new Float32Array(n * 3), sz = new Float32Array(n), al = new Float32Array(n);
+      for (let i = 0; i < n; i++) { const t = rr(-.11, .11), a = rr(0, 6.28), r = 0.034 * Math.sqrt(1 - Math.pow(t / .12, 2));
+        pa.set([t, Math.cos(a) * r, Math.sin(a) * r * .8], i * 3);
+        const c = new THREE.Color().setHSL(rr(.05, .09), .95, rr(.35, .55)); cl.set([c.r, c.g, c.b], i * 3); sz[i] = rr(.9, 1.8); al[i] = 1; }
+      const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pa, 3));
+      pg.setAttribute('color', new THREE.BufferAttribute(cl, 3)); pg.setAttribute('size', new THREE.BufferAttribute(sz, 1)); pg.setAttribute('alpha', new THREE.BufferAttribute(al, 1));
+      const dm = dotMaterial(false); dots.push(dm); swing.add(new THREE.Points(pg, dm));
+      anthers.push({ swing, th: rr(-.4, .4), vel: 0, ph: rr(0, 6), base: rr(-.25, .25) });
+    }
+    const pc = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(.04, .5, 0), new THREE.Vector3(.18, .9, .02), new THREE.Vector3(.36, 1.0, .03)]);
+    addMesh(stam, new THREE.TubeGeometry(pc, 32, 0.016, 8), M.pistil);
+    for (let j = 0; j < 3; j++) { const b = addMesh(stam, new THREE.SphereGeometry(0.03, 14, 10), M.stigma);
+      b.position.set(.37 + Math.cos(j * 2.1) * .022, 1.0 + Math.sin(j * 2.1) * .022, .03); }
+    for (let k = 0; k < 6; k++) {                     // markazdagi yashil nektar
+      const g = addMesh(stam, new THREE.SphereGeometry(0.035, 10, 8), M.pistil);
+      g.position.set(Math.cos(k * 1.047) * .05, .02, Math.sin(k * 1.047) * .05); g.scale.set(1, .5, 1);
+    }
+  }
+  const f = { grp, head, petals, stam, kind, open: 0, target: opts.open ?? 1, delay: opts.delay ?? 0, ph: rr(0, 6) };
+  flowers.push(f); return f;
+}
+
+// ================= kompozitsiya: gullar oldinda, poyalar soyada =================
+const bouquet = new THREE.Group(); scene.add(bouquet);
+const BASE = new THREE.Vector3(0.1, -5.2, -0.6);
+const stems = [];
+function stemTo(head, dir, r) {
+  dir = dir.clone().normalize();
+  const mid = BASE.clone().lerp(head, 0.55); mid.x *= 0.6; mid.z *= 0.6;
+  const curve = new THREE.CatmullRomCurve3([BASE.clone(), mid, head.clone().addScaledVector(dir, -0.6), head.clone().addScaledVector(dir, 0.05)]);
+  const geo = new THREE.TubeGeometry(curve, 90, r, 10);
+  addMesh(bouquet, geo, M.stem); stems.push({ geo, n: geo.index.count }); geo.setDrawRange(0, 0);
+  return curve;
+}
+const HEADS = [
+  ['lily', new THREE.Vector3(-0.95, 0.85, 0.25), new THREE.Vector3(-0.42, 0.5, 0.75), 1.32, 0.0],
+  ['lily', new THREE.Vector3(1.0, 0.3, -0.05), new THREE.Vector3(0.48, 0.32, 0.82), 1.26, 0.7],
+  ['lily', new THREE.Vector3(-0.1, -1.0, 0.55), new THREE.Vector3(0.04, 0.18, 1.0), 1.3, 1.4],
+  ['bud', new THREE.Vector3(0.45, 2.0, -0.45), new THREE.Vector3(0.12, 1, 0.05), 0.95, 0.3, 0.0],
+  ['bud', new THREE.Vector3(1.55, -1.25, -0.3), new THREE.Vector3(0.75, -0.25, 0.55), 0.8, 0.9, 0.16],
+];
+for (const [kind, head, dir, sc, delay, open] of HEADS) {
+  stemTo(head, dir, kind === 'lily' ? 0.045 : 0.034);
+  const f = makeFlower(kind, { delay, open });
+  f.grp.position.copy(head); f.base = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+  f.grp.quaternion.copy(f.base); f.baseScale = sc; bouquet.add(f.grp);
+}
+const leaves = [];
+for (const [pos, az, L, el] of [[[0.2, -2.2, -0.4], 0.5, 1.7, 1.0], [[-0.3, -1.7, -0.6], 2.5, 1.5, 0.9], [[0.6, 0.6, -0.6], 0.9, 1.2, 1.1],
+                                [[-0.5, -0.3, -0.7], 2.9, 1.3, 1.0], [[0.1, -2.8, -0.5], 4.4, 1.6, 1.15]]) {
+  const piv = new THREE.Group(); piv.position.set(...pos); piv.rotation.y = az; bouquet.add(piv);
+  const geo = new THREE.PlaneGeometry(1, 1, SU, SV); addMesh(piv, geo, M.leaf);
+  const pt = { geo, p: { L, W: 0.17, a0: el, curl: 1.5, seed: rr(0, 6), open: 0, shape: 0.5, cup: .18, ruf: .02, wf: 9, twist: rr(-.6, .6),
+    ph: rr(0, 6), fq: rr(.6, .9), amp: .1 } };
+  shapePetal(pt); leaves.push(pt);
+}
+
+// ================= havodagi chang, uchqun va orqa fon bokeh =================
+function pointCloud(n, additive) {
+  const g = new THREE.BufferGeometry();
+  for (const [k, d] of [['position', 3], ['color', 3], ['size', 1], ['alpha', 1]]) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(n * d), d));
+  const m = dotMaterial(additive); dots.push(m); const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts); return g;
+}
+const NB = 34, bok = pointCloud(NB, true);
+for (let i = 0; i < NB; i++) {
+  bok.attributes.position.setXYZ(i, rr(-9, 9), rr(-7, 8), rr(-16, -7));
+  const c = new THREE.Color().setHSL(R() < .7 ? rr(.9, .98) : rr(.08, .12), .8, .55); bok.attributes.color.setXYZ(i, c.r, c.g, c.b);
+  bok.attributes.size.setX(i, rr(90, 260)); bok.attributes.alpha.setX(i, rr(.025, .07));
+}
+const NP = 260, pol = pointCloud(NP, false), pollen = [];
+for (let i = 0; i < NP; i++) { pollen.push({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3() }); pol.attributes.alpha.setX(i, 0);
+  const c = new THREE.Color().setHSL(rr(.06, .1), 1, rr(.45, .6)); pol.attributes.color.setXYZ(i, c.r, c.g, c.b); pol.attributes.size.setX(i, rr(1.4, 3)); }
+const ND = 160, dust = pointCloud(ND, true);
+for (let i = 0; i < ND; i++) { dust.attributes.position.setXYZ(i, rr(-4, 4), rr(-4, 4), rr(-3, 3));
+  const c = new THREE.Color().setHSL(rr(.08, .13), .9, .7); dust.attributes.color.setXYZ(i, c.r, c.g, c.b);
+  dust.attributes.size.setX(i, rr(1, 2.6)); dust.attributes.alpha.setX(i, rr(.3, .8)); }
+
+// ================= post-effekt =================
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.9, 0.5, 0.88); composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const LOOK = new THREE.Vector3(0.15, 0.25, 0);
+function resize() {
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h);
+  camera.aspect = w / h;
+  const vf = THREE.MathUtils.degToRad(camera.fov) / 2, hf = Math.atan(Math.tan(vf) * camera.aspect);
+  const port = camera.aspect < 0.8, dist = Math.max((port ? 2.2 : 2.75) / Math.tan(vf), (port ? 1.85 : 2.45) / Math.tan(hf));
+  camera.position.set(0.15, 0.6, dist); camera.lookAt(LOOK); camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+// ================= animatsiya =================
+let T0 = -1, last = 0, solidDone = false, spawnAcc = 0;
+const tmp = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
+window.startBloom = () => { T0 = performance.now(); last = T0; };
+renderer.setAnimationLoop((now) => {
+  if (T0 < 0) { renderer.clear(); return; }
+  const T = (now - T0) / 1000, dt = Math.min(0.05, (now - last) / 1000); last = now;
+  wind.t = T; wind.gust = 0.25 + 0.25 * Math.sin(T * 0.31) * Math.sin(T * 0.17 + 1);
+  stems.forEach((s, i) => s.geo.setDrawRange(0, Math.floor(s.n * smooth((T - i * 0.12) / 2.0) / 3) * 3));
+  wireMat.opacity = smooth(T / 0.5) * (1 - smooth((T - 2.4) / 2.0)) * 0.5;
+  const so = smooth((T - 2.0) / 2.2);
+  if (!solidDone) { for (const m of solidMats) m.opacity = so;
+    if (so >= 1) { for (const m of solidMats) { m.transparent = false; m.needsUpdate = true; } solidDone = true; } }
+  hairMat.opacity = 0.62 * smooth((T - 4.5) / 2.5);
+  for (const d of dots) d.uniforms.uA.value = smooth((T - 4.5) / 2);
+  // gullar: o'sish, ochilish, shamolda bosh tebranishi, har bir gulbarg alohida
+  for (const f of flowers) {
+    const g = smooth((T - 0.8 - f.delay * 0.4) / 1.4);
+    f.grp.scale.setScalar(f.baseScale * Math.max(0.001, g));
+    f.open = f.target * smooth((T - 2.8 - f.delay) / 4.0);
+    e.set(wind.at(f.ph, .5) * .06, 0, wind.at(f.ph + 2, .45) * .07); q.setFromEuler(e);
+    f.grp.quaternion.copy(f.base).multiply(q);
+    f.head.rotation.y = wind.at(f.ph + 4, .3) * .08;
+    for (const pt of f.petals) { pt.p.open = f.open; shapePetal(pt); }
+    f.stam.scale.setScalar(Math.max(0.001, smooth((f.open - 0.45) / 0.5)));
+  }
+  const lo = smooth((T - 1.4) / 2.4);
+  for (const l of leaves) { l.p.open = lo; shapePetal(l); }
+  // changdonlar: prujina-mayatnik fizikasi
+  for (const a of anthers) {
+    const force = wind.at(a.ph, 1.6) * 9 - 26 * (a.th - a.base) - 2.2 * a.vel;
+    a.vel += force * dt; a.th += a.vel * dt; a.swing.rotation.z = a.th; a.swing.rotation.x = Math.sin(T * 1.7 + a.ph) * .12;
+  }
+  // changdondan uchib chiqadigan chang zarralari
+  if (T > 7) { spawnAcc += dt * 14;
+    while (spawnAcc > 1) { spawnAcc--; const pp = pollen.find(x => x.life <= 0); if (!pp) break;
+      anthers[(R() * anthers.length) | 0].swing.getWorldPosition(pp.p);
+      pp.v.set(rr(-.05, .15), rr(-.02, .08), rr(-.05, .1)); pp.life = rr(4, 8); } }
+  pollen.forEach((pp, i) => {
+    if (pp.life > 0) { pp.life -= dt; pp.v.x += (0.12 + wind.at(i, .7) * .1) * dt; pp.v.y -= 0.04 * dt; pp.v.multiplyScalar(1 - 0.4 * dt);
+      pp.p.addScaledVector(pp.v, dt); }
+    pol.attributes.position.setXYZ(i, pp.p.x, pp.p.y, pp.p.z); pol.attributes.alpha.setX(i, Math.max(0, Math.min(1, pp.life)) * .9);
+  });
+  pol.attributes.position.needsUpdate = true; pol.attributes.alpha.needsUpdate = true;
+  for (let i = 0; i < ND; i++) { let y = dust.attributes.position.getY(i) + dt * (0.05 + (i % 7) * .015); if (y > 4) y = -4;
+    dust.attributes.position.setY(i, y); dust.attributes.alpha.setX(i, (.25 + .55 * Math.abs(Math.sin(T * .9 + i))) * .7); }
+  dust.attributes.position.needsUpdate = true; dust.attributes.alpha.needsUpdate = true;
+  // sekin aylanish (gullar doim tomoshabinga qaragan holda)
+  bouquet.rotation.y = Math.sin(T * 0.11) * 0.6 + Math.sin(T * 0.047) * 0.25;
+  bouquet.rotation.x = Math.sin(T * 0.13) * 0.04;
+  bloom.strength = 0.9 - 0.62 * so;
+  composer.render();
+});
+</script>
+
+<script>
+/* ================= TERMINAL ================= */
+const term = document.getElementById("term"), out = document.getElementById("out");
+const music = document.getElementById("music"), mute = document.getElementById("mute");
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+function hl(line) {
+  if (/^\s*(\/\/|\/\*)/.test(line)) return `<span class="c">${esc(line)}</span>`;
+  return esc(line)
+    .replace(/('[^']*'|`[^`]*`)/g, '<span class="s">$1</span>')
+    .replace(/\b(const|let|function|return|for|if|else|new|of|import|from)\b/g, '<span class="k">$1</span>')
+    .replace(/\b(\d+\.?\d*)\b/g, '<span class="n">$1</span>')
+    .replace(/\b(THREE|Math|shapePetal|makeFlower|petalTexture|addMesh|stemTo|addHair|updateHair|smooth|wind)\b/g, '<span class="f">$1</span>');
+}
+out.innerHTML = [
+  '<span class="dim">Last login: ' + new Date().toString().slice(0, 24) + ' on ttys001</span>',
+  '<span class="ok">root@love</span>:~$ ./sovga.sh',
+  '<span class="dim">[ <span class="ok">!</span> ] shifrlangan fayl topildi: bouquet.js</span>',
+  '<span class="dim">[ ? ] ochish uchun ekranga bosing</span>', ''].join("\n") + '<span id="cur"></span>';
+
+const SRC = document.getElementById("flower-src").textContent.split("\n").filter(l => l.trim() && l.length < 150).slice(0, 80);
+const LOG = ["", "<span class='ok'>root@love</span>:~$ node bouquet.js --render --webgl",
+  "<span class='dim'>[ OK ]</span> shaderlar kompilyatsiya qilindi",
+  "<span class='dim'>[ OK ]</span> 3 x lilium · 2 g'uncha · 5 barg · 8 460 tuk",
+  "<span class='dim'>[ OK ]</span> shamol fizikasi · 18 changdon · chang zarralari",
+  "<span class='dim'>[ .. ]</span> render: <span id='bar'></span>"];
+let started = false;
+function startAll() {
+  if (started) return; started = true;
+  music.play().then(() => { music.volume = 0; let v = 0; const id = setInterval(() => { v = Math.min(.85, v + .03); music.volume = v; if (v >= .85) clearInterval(id); }, 120); mute.style.display = "flex"; }).catch(() => {});
+  let html = out.innerHTML.replace('<span id="cur"></span>', ""), li = 0, ci = 0;
+  const t0 = performance.now();
+  const TOTAL = SRC.reduce((n, l) => n + l.length + 1, 0), DUR = 6.2;
+  (function type() {
+    const k = Math.min(1, (performance.now() - t0) / 1000 / DUR), want = Math.floor(TOTAL * k * k * (1.6 - 0.6 * k));
+    let done = SRC.slice(0, li).reduce((n, l) => n + l.length + 1, 0) + ci;
+    while (done < want && li < SRC.length) { ci++; done++; if (ci > SRC[li].length) { html += hl(SRC[li]) + "\n"; li++; ci = 0; } }
+    out.innerHTML = html + (li < SRC.length ? esc(SRC[li].slice(0, ci)) : "") + '<span id="cur"></span>';
+    out.scrollIntoView(false);
+    if (li < SRC.length) requestAnimationFrame(type); else logs(html);
+  })();
+}
+function logs(html) {
+  let i = 0;
+  (function next() {
+    if (i < LOG.length) { html += LOG[i++] + "\n"; out.innerHTML = html + '<span id="cur"></span>'; out.scrollIntoView(false); setTimeout(next, 260); return; }
+    let p = 0;
+    const id = setInterval(() => {
+      p = Math.min(100, p + 4 + Math.random() * 9); const n = Math.round(p / 5);
+      document.getElementById("bar").innerHTML = "<span class='ok'>" + "█".repeat(n) + "</span>" + "░".repeat(20 - n) + " " + Math.round(p) + "%";
+      if (p >= 100) { clearInterval(id); setTimeout(() => {
+        if (!window.startBloom) { out.innerHTML += "\n<span class='err'>[ XATO ] internet aloqasini tekshiring va sahifani yangilang</span>"; return; }
+        term.classList.add("glitch"); window.startBloom(); setTimeout(() => term.classList.add("gone"), 950); }, 350); }
+    }, 70);
+  })();
+}
+term.addEventListener("click", startAll);
+mute.addEventListener("click", () => { music.muted = !music.muted; mute.textContent = music.muted ? "✕" : "♪"; });
+</script>
+</body>
+</html>
